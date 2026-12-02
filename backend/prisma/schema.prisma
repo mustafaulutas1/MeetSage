@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+// 1. USERS
+// ─────────────────────────────────────────
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  meetings  Meeting[]
+  tasks     Task[]    @relation("AssignedTasks")
+}
+
+// ─────────────────────────────────────────
+// 2. MEETINGS
+// ─────────────────────────────────────────
+model Meeting {
+  id          String        @id @default(cuid())
+  title       String
+  description String?
+  audioUrl    String?       // yüklenen ses/video dosyasının yolu
+  duration    Int?          // saniye cinsinden toplantı süresi
+  status      MeetingStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  userId    String
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  transcript  Transcript?
+  summary     Summary?
+  decisions   Decision[]
+  tasks       Task[]
+  chatMessages ChatMessage[]
+}
+
+// ─────────────────────────────────────────
+// 3. TRANSCRIPTS
+// ─────────────────────────────────────────
+model Transcript {
+  id        String   @id @default(cuid())
+  fullText  String   @db.Text  // tüm konuşma metni
+  language  String?  @default("tr")
+  createdAt DateTime @default(now())
+
+  meetingId String  @unique
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  speakers  Speaker[]
+}
+
+// ─────────────────────────────────────────
+// 4. SPEAKERS
+// Whisper'ın ayırdığı konuşmacı segmentleri
+// ─────────────────────────────────────────
+model Speaker {
+  id           String  @id @default(cuid())
+  speakerLabel String  // "SPEAKER_00", "Ahmet" gibi
+  text         String  @db.Text  // bu konuşmacının söylediği metin
+  startTime    Float?  // saniye cinsinden başlangıç
+  endTime      Float?  // saniye cinsinden bitiş
+
+  transcriptId String
+  transcript   Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────
+// 5. SUMMARIES
+// ─────────────────────────────────────────
+model Summary {
+  id          String   @id @default(cuid())
+  shortSummary String  @db.Text  // 3-5 cümlelik özet
+  keyPoints   String[] // madde madde önemli noktalar
+  problems    Json?    // [{ problem, solution }]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  meetingId String  @unique
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────
+// 6. DECISIONS
+// ─────────────────────────────────────────
+model Decision {
+  id          String   @id @default(cuid())
+  content     String   @db.Text  // alınan karar metni
+  madeBy      String?  // kararı alan kişi (AI'ın çıkardığı)
+  createdAt   DateTime @default(now())
+
+  meetingId String
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────
+// 7. TASKS
+// ─────────────────────────────────────────
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?    @db.Text
+  status      TaskStatus @default(PENDING)
+  dueDate     DateTime?
+  assigneeName String?   // "Ahmet" gibi — toplantıdan çıkarılan isim
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  meetingId  String
+  meeting    Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  assigneeId String?     // sistemde kayıtlı bir kullanıcıya bağlanabilir
+  assignee   User?   @relation("AssignedTasks", fields: [assigneeId], references: [id])
+}
+
+// ─────────────────────────────────────────
+// 8. CHAT MESSAGES
+// ─────────────────────────────────────────
+model ChatMessage {
+  id        String   @id @default(cuid())
+  role      String   // "user" | "assistant"
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  meetingId String
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────
+// ENUM'LAR
+// ─────────────────────────────────────────
+enum MeetingStatus {
+  PENDING      // yüklendi, henüz işlenmedi
+  PROCESSING   // transkripsiyon/analiz devam ediyor
+  COMPLETED    // tüm analiz tamamlandı
+  FAILED       // bir hata oluştu
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
